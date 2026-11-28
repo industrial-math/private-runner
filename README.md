@@ -123,8 +123,8 @@ image, so GitHub gives a job to whichever is free.
 systemctl --user stop private-runner
 cd ~/private-runner && git pull
 cd ~/.config/containers/systemd
-rm private-runner.container private-runner-state.volume private-runner-work.volume   # now dangling symlinks
-ln -s ~/private-runner/quadlet/private-runner@.container .
+rm -f private-runner.container private-runner-state.volume private-runner-work.volume   # now dangling symlinks
+ln -sf ~/private-runner/quadlet/* .          # the template and private-runner.build, which the runners need
 for i in 1 2 3; do ln -s private-runner@.container "private-runner@$i.container"; done
 # runner.env: delete the RUNNER_NAME line (each runner is named private-runner-N now) and fill in a new
 # RUNNER_TOKEN
@@ -132,6 +132,11 @@ systemctl --user daemon-reload
 systemctl --user start private-runner@1 private-runner@2 private-runner@3
 podman volume rm private-runner-state private-runner-work
 ```
+
+`ls` there should show `private-runner.build`, `private-runner@.container` and one `private-runner@N.container`
+per runner. If `systemctl` says a unit is "not found", Podman couldn't convert it; this shows why:
+`/usr/lib/systemd/system-generators/podman-system-generator --user --dryrun 2>&1 | grep -iE "error|warn|converting"`
+(a missing `private-runner.build` is the usual cause).
 
 Then delete the token from `runner.env` again, and remove the old runner `private-runner` under *Organisation
 settings → Actions → Runners* (or let GitHub remove it after 14 days offline).
