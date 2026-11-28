@@ -13,7 +13,7 @@ ARG AISIGNOFF_VERSION=0.25.0
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl git jq python3 python3-venv tar unzip zstd \
+ && apt-get install -y --no-install-recommends ca-certificates curl file git jq python3 python3-venv tar unzip zstd \
  && rm -rf /var/lib/apt/lists/*
 
 RUN userdel -r ubuntu 2>/dev/null || true; useradd --create-home --uid 1001 --shell /bin/bash runner
