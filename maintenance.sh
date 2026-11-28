@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Weekly maintenance (private-runner-maintenance.timer, or by hand):
-#   1. rebuild the image without cache, so Ubuntu's security updates and a new runner release get in
+#   1. pull the image, which GitHub rebuilds every Saturday (Ubuntu's security updates, the latest runner,
+#      the organisation's aisignoff version; .github/workflows/image.yml)
 #   2. restart each runner as soon as it has no job (waiting at most MAX_WAIT seconds per runner): the
 #      entrypoint clears its work folder and keeps the tool cache and the registration. One runner at a time,
 #      so the others keep taking jobs.
@@ -11,6 +12,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MODE="${1:-quadlet}"
 MAX_WAIT="${MAX_WAIT:-7200}"
+IMAGE="${IMAGE:-ghcr.io/industrial-mathematics-group/private-runner:latest}"
 if [ "$MODE" = compose ]; then ENGINE="${ENGINE:-docker}"; else ENGINE=podman; fi
 
 busy() {
@@ -29,9 +31,8 @@ wait_idle() {
   done
 }
 
-# AISIGNOFF_VERSION overrides the Containerfile's default
-"$ENGINE" build --pull=newer --no-cache ${AISIGNOFF_VERSION:+--build-arg "AISIGNOFF_VERSION=$AISIGNOFF_VERSION"} \
-  -t localhost/private-runner:latest -f "$HERE/Containerfile" "$HERE"
+# a locally built image (localhost/...) has no registry to pull from
+case "$IMAGE" in localhost/*) ;; *) "$ENGINE" pull "$IMAGE" ;; esac
 
 if [ "$MODE" = compose ]; then
   for c in $(cd "$HERE" && "$ENGINE" compose ps -q runner); do wait_idle "$c"; done
@@ -44,4 +45,4 @@ else
   done
 fi
 "$ENGINE" image prune -f >/dev/null
-echo "private-runner rebuilt."
+echo "private-runner updated."

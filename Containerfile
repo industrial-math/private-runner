@@ -7,8 +7,8 @@ FROM docker.io/library/ubuntu:24.04
 # Empty: the latest runner release at build time (from the redirect of github.com/actions/runner/releases/latest,
 # which, unlike api.github.com, has no rate limit for anonymous requests). The runner updates itself afterwards.
 ARG RUNNER_VERSION=""
-# The organisation's aisignoff version (ORG_VERSION in actions/setup-aisignoff of industrial-mathematics-group/.github).
-# On a mismatch the workflows install their own copy, which is slower but gives the same result.
+# The organisation's aisignoff version (ORG_VERSION in actions/setup-aisignoff of industrial-mathematics-group/.github);
+# the Image workflow passes the current one. On a mismatch the workflows install their own copy.
 ARG AISIGNOFF_VERSION=0.25.0
 
 ENV DEBIAN_FRONTEND=noninteractive

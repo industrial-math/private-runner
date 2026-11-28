@@ -1,7 +1,7 @@
-# Rebuilds the image without cache (security updates) and restarts each runner when it has no job, which clears
+# Pulls the image (rebuilt on GitHub every Saturday) and restarts each runner when it has no job, which clears
 # its work folder but keeps the tool cache. Started by private-runner-maintenance.timer.
 [Unit]
-Description=Rebuild the private-runner image and restart each runner when it is idle
+Description=Update the private-runner image and restart each runner when it is idle
 
 [Service]
 Type=oneshot
