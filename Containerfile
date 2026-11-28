@@ -11,7 +11,6 @@ ARG RUNNER_VERSION=""
 ARG AISIGNOFF_VERSION=0.25.0
 
 ENV DEBIAN_FRONTEND=noninteractive
-SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git jq python3 python3-venv tar unzip zstd \
  && rm -rf /var/lib/apt/lists/*
@@ -19,12 +18,16 @@ RUN apt-get update \
 RUN userdel -r ubuntu 2>/dev/null || true; useradd --create-home --uid 1001 --shell /bin/bash runner
 WORKDIR /home/runner/actions-runner
 
+# No SHELL instruction, and no pipe whose failure would go unnoticed: Podman builds OCI images by default, which ignore SHELL, so RUN uses
+# /bin/sh without pipefail. --no-same-owner: rootless Podman can't give files the owners stored in the archive.
 RUN set -eux; \
     V="${RUNNER_VERSION}"; \
     if [ -z "$V" ]; then V="$(curl -fsSL https://api.github.com/repos/actions/runner/releases/latest | jq -r .tag_name)"; V="${V#v}"; fi; \
     test -n "$V" && test "$V" != null; \
     case "$(dpkg --print-architecture)" in amd64) A=x64 ;; arm64) A=arm64 ;; *) echo "unsupported architecture" >&2; exit 1 ;; esac; \
-    curl -fsSL "https://github.com/actions/runner/releases/download/v${V}/actions-runner-linux-${A}-${V}.tar.gz" | tar xz; \
+    curl -fsSL -o /tmp/runner.tar.gz "https://github.com/actions/runner/releases/download/v${V}/actions-runner-linux-${A}-${V}.tar.gz"; \
+    tar --no-same-owner -xzf /tmp/runner.tar.gz; \
+    rm /tmp/runner.tar.gz; \
     ./bin/installdependencies.sh; \
     rm -rf /var/lib/apt/lists/*; \
     mkdir -p /home/runner/state /home/runner/_work; \
