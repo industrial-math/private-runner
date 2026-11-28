@@ -1,0 +1,43 @@
+# GitHub Actions runner for the private repositories of industrial-mathematics-group (label: private-runner).
+# Persistent: one container that takes job after job and keeps its tool cache, so setup-python and pip are fast
+# after the first run. Ubuntu, because actions/setup-python only has Python builds for Ubuntu.
+# No sudo, no Docker, no compilers: git, Python and aisignoff (pure Python, no dependencies).
+FROM docker.io/library/ubuntu:24.04
+
+# Empty: the latest runner release at build time. The runner updates itself afterwards.
+ARG RUNNER_VERSION=""
+# The organisation's aisignoff version (ORG_VERSION in actions/setup-aisignoff of industrial-mathematics-group/.github).
+# On a mismatch the workflows install their own copy, which is slower but gives the same result.
+ARG AISIGNOFF_VERSION=0.25.0
+
+ENV DEBIAN_FRONTEND=noninteractive
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl git jq python3 python3-venv tar unzip zstd \
+ && rm -rf /var/lib/apt/lists/*
+
+RUN userdel -r ubuntu 2>/dev/null || true; useradd --create-home --uid 1001 --shell /bin/bash runner
+WORKDIR /home/runner/actions-runner
+
+RUN set -eux; \
+    V="${RUNNER_VERSION}"; \
+    if [ -z "$V" ]; then V="$(curl -fsSL https://api.github.com/repos/actions/runner/releases/latest | jq -r .tag_name)"; V="${V#v}"; fi; \
+    test -n "$V" && test "$V" != null; \
+    case "$(dpkg --print-architecture)" in amd64) A=x64 ;; arm64) A=arm64 ;; *) echo "unsupported architecture" >&2; exit 1 ;; esac; \
+    curl -fsSL "https://github.com/actions/runner/releases/download/v${V}/actions-runner-linux-${A}-${V}.tar.gz" | tar xz; \
+    ./bin/installdependencies.sh; \
+    rm -rf /var/lib/apt/lists/*; \
+    mkdir -p /home/runner/state /home/runner/_work; \
+    chown -R runner:runner /home/runner
+
+# aisignoff outside the runner's home and owned by root, so that a job can't replace it for later jobs.
+RUN python3 -m venv /opt/aisignoff \
+ && /opt/aisignoff/bin/pip install --no-cache-dir "aisignoff==${AISIGNOFF_VERSION}" \
+ && ln -s /opt/aisignoff/bin/aisignoff /usr/local/bin/aisignoff \
+ && aisignoff --version
+
+COPY --chmod=755 entrypoint.sh /usr/local/bin/entrypoint.sh
+USER runner
+# state: the registration (survives restarts and rebuilds); _work: checkouts and the tool cache
+VOLUME ["/home/runner/state", "/home/runner/_work"]
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

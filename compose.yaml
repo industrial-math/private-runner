@@ -1,0 +1,25 @@
+# Docker Compose or podman-compose: docker compose up -d --build
+# (Podman with systemd, e.g. uCore: use the quadlets in quadlet/ instead, see README.md.)
+services:
+  runner:
+    build:
+      context: .
+      dockerfile: Containerfile
+    image: localhost/private-runner:latest
+    container_name: private-runner
+    restart: unless-stopped
+    env_file: runner.env
+    volumes:
+      - state:/home/runner/state
+      - work:/home/runner/_work
+    tmpfs:
+      - /tmp:size=1g
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: 4
+    mem_limit: 8g
+    pids_limit: 1024
+    stop_grace_period: 1m
+volumes:
+  state:
+  work:

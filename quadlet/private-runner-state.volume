@@ -1,0 +1,3 @@
+# The runner's registration: a restart or a new image needs no new token
+[Volume]
+VolumeName=private-runner-state
