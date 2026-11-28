@@ -8,5 +8,8 @@ File=%h/private-runner/Containerfile
 SetWorkingDirectory=%h/private-runner
 
 [Service]
+# Only when the image doesn't exist yet: the runners start without network or GitHub, and maintenance.sh
+# rebuilds the image once a week. (A failed condition skips the build without failing the runners.)
+ExecCondition=/bin/sh -c '! podman image exists localhost/private-runner:latest'
 # the first build downloads Ubuntu and the runner
 TimeoutStartSec=1200

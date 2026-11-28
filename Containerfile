@@ -4,7 +4,8 @@
 # No sudo, no Docker, no compilers: git, Python and aisignoff (pure Python, no dependencies).
 FROM docker.io/library/ubuntu:24.04
 
-# Empty: the latest runner release at build time. The runner updates itself afterwards.
+# Empty: the latest runner release at build time (from the redirect of github.com/actions/runner/releases/latest,
+# which, unlike api.github.com, has no rate limit for anonymous requests). The runner updates itself afterwards.
 ARG RUNNER_VERSION=""
 # The organisation's aisignoff version (ORG_VERSION in actions/setup-aisignoff of industrial-mathematics-group/.github).
 # On a mismatch the workflows install their own copy, which is slower but gives the same result.
@@ -22,8 +23,11 @@ WORKDIR /home/runner/actions-runner
 # /bin/sh without pipefail. --no-same-owner: rootless Podman can't give files the owners stored in the archive.
 RUN set -eux; \
     V="${RUNNER_VERSION}"; \
-    if [ -z "$V" ]; then V="$(curl -fsSL https://api.github.com/repos/actions/runner/releases/latest | jq -r .tag_name)"; V="${V#v}"; fi; \
-    test -n "$V" && test "$V" != null; \
+    if [ -z "$V" ]; then \
+      L="$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/actions/runner/releases/latest)"; \
+      V="${L##*/v}"; \
+    fi; \
+    case "$V" in [0-9]*.[0-9]*) ;; *) echo "No runner version (got '$V'); set --build-arg RUNNER_VERSION=..." >&2; exit 1 ;; esac; \
     case "$(dpkg --print-architecture)" in amd64) A=x64 ;; arm64) A=arm64 ;; *) echo "unsupported architecture" >&2; exit 1 ;; esac; \
     curl -fsSL -o /tmp/runner.tar.gz "https://github.com/actions/runner/releases/download/v${V}/actions-runner-linux-${A}-${V}.tar.gz"; \
     tar --no-same-owner -xzf /tmp/runner.tar.gz; \
