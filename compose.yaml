@@ -1,13 +1,10 @@
-# Docker Compose or podman-compose: docker compose up -d --build
+# Docker Compose or podman-compose: docker compose up -d
 # A second runner: RUNNER_NAME=private-runner-2 docker compose -p private-runner-2 up -d
 # (its own project, so its own container and volumes; the image is shared)
 # (Podman with systemd, e.g. uCore: use the quadlets in quadlet/ instead, see README.md.)
 services:
   runner:
-    build:
-      context: .
-      dockerfile: Containerfile
-    image: localhost/private-runner:latest
+    image: ghcr.io/industrial-mathematics-group/private-runner:latest
     restart: unless-stopped
     env_file: runner.env
     environment:

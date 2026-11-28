@@ -19,11 +19,12 @@ See *Self-hosted runner* in the `.github` repository's SETUP.md for the input.
 | File | What it is |
 |---|---|
 | `Containerfile` | Ubuntu 24.04 with the Actions runner, git, Python and aisignoff preinstalled. No sudo, no Docker, no compilers |
+| `.github/workflows/image.yml` | Builds the image on GitHub and pushes it to `ghcr.io/industrial-mathematics-group/private-runner`: every Saturday, on changes, and by hand |
 | `entrypoint.sh` | Registers the runner on the first start, keeps the registration, clears the work folder on every start |
-| `quadlet/` | Podman quadlets (uCore, Fedora CoreOS, any systemd host with Podman 5.2 or later): the image build and a template for any number of runners |
+| `quadlet/` | Podman quadlets (uCore, Fedora CoreOS, any systemd host with Podman 5): a template for any number of runners |
 | `systemd/` | The weekly maintenance timer for the quadlets |
 | `compose.yaml` | The same for Docker Compose or podman-compose |
-| `maintenance.sh` | Rebuilds the image without cache, then restarts each runner as soon as it has no job |
+| `maintenance.sh` | Pulls the latest image, then restarts each runner as soon as it has no job |
 | `runner.env.example` | The settings: organisation URL, first-start token, runner group and label |
 
 ## Only for private repositories
@@ -55,13 +56,30 @@ What a persistent runner gives up, and how this setup handles it:
 | Risk | Here |
 |---|---|
 | A job leaves files behind for the next one | `actions/checkout` cleans the work tree before each job (`git clean -ffdx`, `git reset --hard`). On every start, the entrypoint deletes the work folder except the caches (`_tool`, `_actions`) |
-| Something a job installed stays (pip into the cached Python, `~/.cache`) | Accepted for trusted users. The weekly maintenance restarts the container from a fresh image: the home folder and everything outside the volumes are new |
+| Something a job installed stays (pip into the cached Python, `~/.cache`) | Accepted for trusted users. The weekly maintenance restarts the container from the image: the home folder and everything outside the volumes are new |
 | The work folder grows | Cleared on every start, so at least weekly |
-| Old packages | The weekly maintenance rebuilds the image without cache (Ubuntu's security updates, the latest runner). The runner also updates itself between rebuilds |
+| Old packages | GitHub rebuilds the image every Saturday without cache (Ubuntu's security updates, the latest runner, the organisation's aisignoff version), and the maintenance on Sunday pulls it. The runner also updates itself in between |
 | One job at a time | One runner takes one job. For several at once, run several runners: [Several runners](#several-runners) |
 
 The cleaning uses no runner hooks: a restart is the cleanup, and `maintenance.sh` waits until the runner is idle
 before it restarts it.
+
+## The image
+
+`.github/workflows/image.yml` builds the `Containerfile` on GitHub's runners and pushes
+`ghcr.io/industrial-mathematics-group/private-runner` with the tags `latest`, the date (`20261128`) and the
+runner version (`runner-2.330.0`). It runs every Saturday, on every change to the `Containerfile`,
+`entrypoint.sh` or the workflow on `main`, and by hand (*Actions → Image → Run workflow*). It takes the latest
+Actions runner and the organisation's aisignoff version (`ORG_VERSION` of `actions/setup-aisignoff` in the
+`.github` repository), so the workflows find aisignoff preinstalled; nothing to keep in step by hand.
+
+**Once, after the first run:** the package is private at first. Make it public, so the runners can pull it
+without logging in: *Organisation → Packages → private-runner → Package settings → Change visibility → Public*.
+(If the organisation doesn't allow public packages: *Organisation settings → Packages → Package creation*.)
+
+To build it locally instead (to try a change): `podman build -t localhost/private-runner:latest -f Containerfile .`
+and `Image=localhost/private-runner:latest` in the template, or `IMAGE=localhost/private-runner:latest` for
+`maintenance.sh`, which then pulls nothing new; `RUNNER_VERSION` and `AISIGNOFF_VERSION` are build arguments.
 
 ## Podman quadlets (uCore)
 
@@ -87,14 +105,14 @@ cd ~/.config/containers/systemd
 for i in 1 2 3; do ln -s private-runner@.container "private-runner@$i.container"; done
 
 systemctl --user daemon-reload
-systemctl --user start private-runner@1 private-runner@2 private-runner@3   # builds the image first, then registers
+systemctl --user start private-runner@1 private-runner@2 private-runner@3   # pulls the image, then registers
 journalctl --user -u private-runner@1 -f                                    # "Listening for Jobs"
 systemctl --user enable --now private-runner-maintenance.timer
 ```
 
 Then delete the `RUNNER_TOKEN=` value from `runner.env`: each runner keeps its registration in its volume
-`private-runner-state-N`. The runners start at boot (the `[Install]` section of each instance), and
-`private-runner.build` builds `localhost/private-runner:latest` from `~/private-runner` when it doesn't exist yet.
+`private-runner-state-N`. The runners start at boot (the `[Install]` section of each instance), from the image
+that is already there, so a start needs neither GitHub nor the network.
 
 ### Several runners
 
@@ -117,14 +135,28 @@ image, so GitHub gives a job to whichever is free.
 - **The tool cache is per runner.** Sharing one would save some disk (a few hundred MB per runner), but two jobs
   installing the same Python or pip package into it at once can break each other.
 
-### Moving from the single runner (`private-runner.container`)
+### Moving from an earlier setup
+
+From the locally built image (`private-runner.build`), with the runners `private-runner@N` already set up. The
+registrations stay, no token needed:
+
+```bash
+cd ~/private-runner && git pull
+rm -f ~/.config/containers/systemd/private-runner.build     # the image comes from ghcr.io now
+systemctl --user daemon-reload
+podman pull ghcr.io/industrial-mathematics-group/private-runner:latest
+systemctl --user restart private-runner@1 private-runner@2 private-runner@3
+podman rmi localhost/private-runner:latest
+```
+
+From the single runner (`private-runner.container`):
 
 ```bash
 systemctl --user stop private-runner
 cd ~/private-runner && git pull
 cd ~/.config/containers/systemd
-rm private-runner.container private-runner-state.volume private-runner-work.volume   # now dangling symlinks
-ln -s ~/private-runner/quadlet/private-runner@.container .
+rm -f private-runner.container private-runner-state.volume private-runner-work.volume private-runner.build
+ln -sf ~/private-runner/quadlet/* .
 for i in 1 2 3; do ln -s private-runner@.container "private-runner@$i.container"; done
 # runner.env: delete the RUNNER_NAME line (each runner is named private-runner-N now) and fill in a new
 # RUNNER_TOKEN
@@ -136,27 +168,30 @@ podman volume rm private-runner-state private-runner-work
 Then delete the token from `runner.env` again, and remove the old runner `private-runner` under *Organisation
 settings → Actions → Runners* (or let GitHub remove it after 14 days offline).
 
+`ls ~/.config/containers/systemd` should show `private-runner@.container` and one `private-runner@N.container` per
+runner, nothing else of this repository. If `systemctl` says a unit is "not found", Podman couldn't convert it;
+this shows why: `/usr/lib/systemd/system-generators/podman-system-generator --user --dryrun 2>&1 | grep -iE "error|warn|converting"`.
+
 ### Maintenance
 
-`private-runner-maintenance.timer` (Sundays around 04:00) runs `maintenance.sh`: it rebuilds the image with
-`--pull=newer --no-cache`, then restarts the runners one after another, each as soon as it has no job (waiting at
+`private-runner-maintenance.timer` (Sundays around 04:00) runs `maintenance.sh`: it pulls the image GitHub built
+on Saturday, then restarts the runners one after another, each as soon as it has no job (waiting at
 most 2 hours per runner), so the others keep taking jobs. By hand: `systemctl --user start
-private-runner-maintenance`. After pulling changes to this repository, run it too. After editing the template:
+private-runner-maintenance`, for example right after a manual run of the Image workflow. After editing the template:
 `systemctl --user daemon-reload`, then restart the runners.
 
 Notes for uCore / Fedora CoreOS:
 
 - SELinux stays enforcing: named volumes are labelled by Podman, no `:Z` needed.
-- `.build` units need Podman 5.2 or later (uCore has it). With an older Podman, build by hand
-  (`podman build -t localhost/private-runner:latest -f Containerfile .`) and set
-  `Image=localhost/private-runner:latest` in `private-runner@.container`.
+- The maintenance timer, not `podman auto-update`: auto-update would restart a runner in the middle of a job.
+  Leave `podman-auto-update.timer` off for these units (they have no `AutoUpdate=` anyway).
 - The image is Ubuntu even though the host is Fedora: `actions/setup-python` only has Python builds for Ubuntu.
 
 ## Docker Compose
 
 ```bash
 cp runner.env.example runner.env && chmod 600 runner.env     # fill in RUNNER_TOKEN
-docker compose up -d --build
+docker compose up -d
 docker compose logs -f                                       # "Listening for Jobs"
 # a second runner: its own project, so its own container and volumes
 RUNNER_NAME=private-runner-2 docker compose -p private-runner-2 up -d
@@ -176,9 +211,9 @@ second project, `COMPOSE_PROJECT_NAME=private-runner-2`).
 | `RUNNER_NAME` | Not in `runner.env`: the quadlets name runner N `private-runner-N`; with Compose, set it in the environment (default `private-runner-1`) |
 | `RUNNER_LABELS` | Labels (default `private-runner`) |
 
-The image's aisignoff is the organisation's version (`AISIGNOFF_VERSION` in the `Containerfile`; keep it at
-`ORG_VERSION` of `actions/setup-aisignoff` in the `.github` repository). The workflows use it when the versions
-match, and install their own otherwise. `AISIGNOFF_VERSION=… ./maintenance.sh` builds another one.
+The image's aisignoff is the organisation's version, taken from the `.github` repository at each build. When the
+organisation raises it, the jobs install the new one themselves until the next Saturday build (or run the Image
+workflow by hand, then the maintenance).
 
 **Re-registering** runner N: stop it, delete its volume `private-runner-state-N`, and start it again with a new
 token. GitHub removes a runner that stays offline for 14 days.
@@ -186,5 +221,5 @@ token. GitHub removes a runner that stays offline for 14 days.
 ## Network
 
 The runner needs outbound HTTPS to GitHub (github.com, api.github.com, `*.actions.githubusercontent.com`,
-`*.blob.core.windows.net`) and PyPI, nothing inbound. If the host is in a network with things worth protecting,
+`*.blob.core.windows.net`, ghcr.io and `pkg-containers.githubusercontent.com` for the image) and PyPI, nothing inbound. If the host is in a network with things worth protecting,
 keep the container away from them with the host firewall.

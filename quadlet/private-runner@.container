@@ -1,7 +1,7 @@
 # One GitHub Actions runner for the private repositories (label private-runner); a template, so that several run
 # side by side, one job each. Instance N is the container private-runner-N, registered in GitHub as
 # private-runner-N, with its own volumes private-runner-state-N (registration) and private-runner-work-N
-# (checkouts and tool cache). All instances share the image.
+# (checkouts and tool cache). All instances share the image, built on GitHub (.github/workflows/image.yml).
 # Start an instance: ln -s private-runner@.container ~/.config/containers/systemd/private-runner@N.container
 [Unit]
 Description=GitHub Actions runner %i for private repositories (private-runner)
@@ -10,7 +10,7 @@ After=network-online.target
 
 [Container]
 ContainerName=private-runner-%i
-Image=private-runner.build
+Image=ghcr.io/industrial-mathematics-group/private-runner:latest
 EnvironmentFile=%h/.config/private-runner/runner.env
 Environment=RUNNER_NAME=private-runner-%i
 Volume=private-runner-state-%i:/home/runner/state
@@ -24,7 +24,8 @@ PodmanArgs=--cpus=2 --memory=2g --pids-limit=1024 --stop-timeout=60
 [Service]
 Restart=always
 RestartSec=30
-TimeoutStartSec=1200
+# the first start pulls the image
+TimeoutStartSec=900
 TimeoutStopSec=90
 
 [Install]

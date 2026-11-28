@@ -1,0 +1,83 @@
+# Builds the runner image and pushes it to ghcr.io/industrial-mathematics-group/private-runner, where the runners
+# pull it from (maintenance.sh, weekly). Rebuilt every Saturday, so Ubuntu's security updates, the latest Actions
+# runner and the organisation's aisignoff version get in; and on every change to the image on main.
+name: Image
+
+on:
+  push:
+    branches: [main]
+    paths: [Containerfile, entrypoint.sh, .github/workflows/image.yml]
+  schedule:
+    - cron: "17 3 * * 6"   # Saturdays, 03:17 UTC: before the runners' maintenance on Sunday
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write   # push to ghcr.io
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Versions
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          RUNNER="$(gh api repos/actions/runner/releases/latest --jq .tag_name)"
+          RUNNER="${RUNNER#v}"
+          [[ "$RUNNER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Unexpected runner version '$RUNNER'"; exit 1; }
+          # the organisation's aisignoff version, so the workflows find it preinstalled
+          AISIGNOFF="$(gh api repos/industrial-mathematics-group/.github/contents/actions/setup-aisignoff/action.yml \
+            -H 'Accept: application/vnd.github.raw' | sed -n 's/^ *ORG_VERSION: *"\(.*\)".*/\1/p')"
+          [[ "$AISIGNOFF" =~ ^[0-9]+(\.[0-9]+)*((a|b|rc)[0-9]+)?$ ]] || { echo "::error::Unexpected ORG_VERSION '$AISIGNOFF'"; exit 1; }
+          {
+            echo "runner=$RUNNER"
+            echo "aisignoff=$AISIGNOFF"
+            echo "date=$(date -u +%Y%m%d)"
+          } >> "$GITHUB_OUTPUT"
+          echo "Actions runner $RUNNER, aisignoff $AISIGNOFF" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build
+        env:
+          RUNNER: ${{ steps.v.outputs.runner }}
+          AISIGNOFF: ${{ steps.v.outputs.aisignoff }}
+          DATE: ${{ steps.v.outputs.date }}
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+          REVISION: ${{ github.sha }}
+        run: |
+          docker build --pull --no-cache \
+            --build-arg "RUNNER_VERSION=$RUNNER" --build-arg "AISIGNOFF_VERSION=$AISIGNOFF" \
+            --label "org.opencontainers.image.source=$SOURCE" \
+            --label "org.opencontainers.image.revision=$REVISION" \
+            --label "org.opencontainers.image.description=GitHub Actions runner for the private repositories of industrial-mathematics-group" \
+            -t "$IMAGE:latest" -t "$IMAGE:$DATE" -t "$IMAGE:runner-$RUNNER" \
+            -f Containerfile .
+          docker run --rm --entrypoint aisignoff "$IMAGE:latest" --version
+
+      - name: Push
+        if: github.ref == 'refs/heads/main'
+        env:
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+          DATE: ${{ steps.v.outputs.date }}
+          RUNNER: ${{ steps.v.outputs.runner }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker push "$IMAGE:$DATE"
+          docker push "$IMAGE:runner-$RUNNER"
+          docker push "$IMAGE:latest"
+          docker logout ghcr.io
