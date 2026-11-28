@@ -1,0 +1,31 @@
+# One GitHub Actions runner for the private repositories (label private-runner); a template, so that several run
+# side by side, one job each. Instance N is the container private-runner-N, registered in GitHub as
+# private-runner-N, with its own volumes private-runner-state-N (registration) and private-runner-work-N
+# (checkouts and tool cache). All instances share the image.
+# Start an instance: ln -s private-runner@.container ~/.config/containers/systemd/private-runner@N.container
+[Unit]
+Description=GitHub Actions runner %i for private repositories (private-runner)
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+ContainerName=private-runner-%i
+Image=private-runner.build
+EnvironmentFile=%h/.config/private-runner/runner.env
+Environment=RUNNER_NAME=private-runner-%i
+Volume=private-runner-state-%i:/home/runner/state
+Volume=private-runner-work-%i:/home/runner/_work
+Tmpfs=/tmp:rw,size=1g
+DropCapability=ALL
+NoNewPrivileges=true
+# per runner; as a guide, about one runner per CPU core and 2 GB of memory each
+PodmanArgs=--cpus=2 --memory=2g --pids-limit=1024 --stop-timeout=60
+
+[Service]
+Restart=always
+RestartSec=30
+TimeoutStartSec=1200
+TimeoutStopSec=90
+
+[Install]
+WantedBy=default.target
