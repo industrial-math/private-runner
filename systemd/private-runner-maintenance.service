@@ -1,10 +1,10 @@
-# Waits until no job runs, rebuilds the image without cache (security updates) and restarts the runner,
-# which clears its work folder but keeps the tool cache. Started by private-runner-maintenance.timer.
+# Rebuilds the image without cache (security updates) and restarts each runner when it has no job, which clears
+# its work folder but keeps the tool cache. Started by private-runner-maintenance.timer.
 [Unit]
-Description=Rebuild and restart the private-runner when it is idle
-After=private-runner.service
+Description=Rebuild the private-runner image and restart each runner when it is idle
 
 [Service]
 Type=oneshot
 ExecStart=%h/private-runner/maintenance.sh
-TimeoutStartSec=4h
+# waits up to 2 hours per busy runner
+TimeoutStartSec=12h

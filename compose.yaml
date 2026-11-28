@@ -1,4 +1,6 @@
 # Docker Compose or podman-compose: docker compose up -d --build
+# A second runner: RUNNER_NAME=private-runner-2 docker compose -p private-runner-2 up -d
+# (its own project, so its own container and volumes; the image is shared)
 # (Podman with systemd, e.g. uCore: use the quadlets in quadlet/ instead, see README.md.)
 services:
   runner:
@@ -6,9 +8,10 @@ services:
       context: .
       dockerfile: Containerfile
     image: localhost/private-runner:latest
-    container_name: private-runner
     restart: unless-stopped
     env_file: runner.env
+    environment:
+      RUNNER_NAME: ${RUNNER_NAME:-private-runner-1}
     volumes:
       - state:/home/runner/state
       - work:/home/runner/_work
@@ -16,8 +19,8 @@ services:
       - /tmp:size=1g
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    cpus: 4
-    mem_limit: 8g
+    cpus: 2
+    mem_limit: 2g
     pids_limit: 1024
     stop_grace_period: 1m
 volumes:

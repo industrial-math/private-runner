@@ -20,11 +20,11 @@ See *Self-hosted runner* in the `.github` repository's SETUP.md for the input.
 |---|---|
 | `Containerfile` | Ubuntu 24.04 with the Actions runner, git, Python and aisignoff preinstalled. No sudo, no Docker, no compilers |
 | `entrypoint.sh` | Registers the runner on the first start, keeps the registration, clears the work folder on every start |
-| `quadlet/` | Podman quadlets (uCore, Fedora CoreOS, any systemd host with Podman 5.2 or later) |
+| `quadlet/` | Podman quadlets (uCore, Fedora CoreOS, any systemd host with Podman 5.2 or later): the image build and a template for any number of runners |
 | `systemd/` | The weekly maintenance timer for the quadlets |
 | `compose.yaml` | The same for Docker Compose or podman-compose |
-| `maintenance.sh` | Waits until no job runs, rebuilds the image without cache, restarts the runner |
-| `runner.env.example` | The settings: organisation URL, first-start token, runner group, name and label |
+| `maintenance.sh` | Rebuilds the image without cache, then restarts each runner as soon as it has no job |
+| `runner.env.example` | The settings: organisation URL, first-start token, runner group and label |
 
 ## Only for private repositories
 
@@ -58,7 +58,7 @@ What a persistent runner gives up, and how this setup handles it:
 | Something a job installed stays (pip into the cached Python, `~/.cache`) | Accepted for trusted users. The weekly maintenance restarts the container from a fresh image: the home folder and everything outside the volumes are new |
 | The work folder grows | Cleared on every start, so at least weekly |
 | Old packages | The weekly maintenance rebuilds the image without cache (Ubuntu's security updates, the latest runner). The runner also updates itself between rebuilds |
-| One job at a time | One runner takes one job. For more at once, run a second copy with another name and volumes |
+| One job at a time | One runner takes one job. For several at once, run several runners: [Several runners](#several-runners) |
 
 The cleaning uses no runner hooks: a restart is the cleanup, and `maintenance.sh` waits until the runner is idle
 before it restarts it.
@@ -82,29 +82,74 @@ chmod 600 ~/.config/private-runner/runner.env
 # fill in RUNNER_TOKEN (Organisation settings → Actions → Runners → New self-hosted runner, the --token
 # value; valid for one hour), and RUNNER_GROUP if the group has another name
 
+# the runners: one symlink per runner, here three
+cd ~/.config/containers/systemd
+for i in 1 2 3; do ln -s private-runner@.container "private-runner@$i.container"; done
+
 systemctl --user daemon-reload
-systemctl --user start private-runner.service          # builds the image first (a few minutes), then registers
-journalctl --user -u private-runner -f                  # "Listening for Jobs"
+systemctl --user start private-runner@1 private-runner@2 private-runner@3   # builds the image first, then registers
+journalctl --user -u private-runner@1 -f                                    # "Listening for Jobs"
 systemctl --user enable --now private-runner-maintenance.timer
 ```
 
-Then delete the `RUNNER_TOKEN=` value from `runner.env`: the registration is in the volume
-`private-runner-state`. The container unit is enabled by its `[Install]` section (starts at boot), and
+Then delete the `RUNNER_TOKEN=` value from `runner.env`: each runner keeps its registration in its volume
+`private-runner-state-N`. The runners start at boot (the `[Install]` section of each instance), and
 `private-runner.build` builds `localhost/private-runner:latest` from `~/private-runner` when it doesn't exist yet.
 
-Change CPU and memory limits in `PodmanArgs=` of `quadlet/private-runner.container` (default 4 CPUs, 8 GB,
-1024 processes). After editing a quadlet: `systemctl --user daemon-reload && systemctl --user restart private-runner`.
+### Several runners
 
-**Maintenance** (`private-runner-maintenance.timer`, Sundays around 04:00): `maintenance.sh` waits until no job
-runs (at most 2 hours), rebuilds the image with `--pull=newer --no-cache` and restarts the runner. By hand:
-`systemctl --user start private-runner-maintenance`. After pulling changes to this repository, run it too.
+`quadlet/private-runner@.container` is a template: every symlink `private-runner@N.container` next to it is one
+runner, `private-runner@N.service`, that takes one job at a time. Runner N is the container `private-runner-N`,
+appears in GitHub as `private-runner-N`, and has its own volumes `private-runner-state-N` (registration) and
+`private-runner-work-N` (checkouts and tool cache). All of them have the label `private-runner` and share the
+image, so GitHub gives a job to whichever is free.
+
+- **How many:** as a guide, one runner per CPU core and 2 GB of memory each, and leave some for the host. Each
+  runner is limited to 2 CPUs and 2 GB (`PodmanArgs=` in `private-runner@.container`). Most signoff jobs are
+  `git blame` on one core; a docs build or a big checkout wants more memory.
+- **Add one:** put a fresh token into `runner.env`, then
+  `ln -s private-runner@.container ~/.config/containers/systemd/private-runner@4.container`,
+  `systemctl --user daemon-reload && systemctl --user start private-runner@4`, and delete the token again. One
+  token registers any number of runners within its hour.
+- **Remove one:** `systemctl --user stop private-runner@4`, delete its symlink, `systemctl --user daemon-reload`,
+  `podman volume rm private-runner-state-4 private-runner-work-4`, and remove it under *Organisation settings →
+  Actions → Runners* (or leave it: GitHub removes a runner that stays offline for 14 days).
+- **The tool cache is per runner.** Sharing one would save some disk (a few hundred MB per runner), but two jobs
+  installing the same Python or pip package into it at once can break each other.
+
+### Moving from the single runner (`private-runner.container`)
+
+```bash
+systemctl --user stop private-runner
+cd ~/private-runner && git pull
+cd ~/.config/containers/systemd
+rm private-runner.container private-runner-state.volume private-runner-work.volume   # now dangling symlinks
+ln -s ~/private-runner/quadlet/private-runner@.container .
+for i in 1 2 3; do ln -s private-runner@.container "private-runner@$i.container"; done
+# runner.env: delete the RUNNER_NAME line (each runner is named private-runner-N now) and fill in a new
+# RUNNER_TOKEN
+systemctl --user daemon-reload
+systemctl --user start private-runner@1 private-runner@2 private-runner@3
+podman volume rm private-runner-state private-runner-work
+```
+
+Then delete the token from `runner.env` again, and remove the old runner `private-runner` under *Organisation
+settings → Actions → Runners* (or let GitHub remove it after 14 days offline).
+
+### Maintenance
+
+`private-runner-maintenance.timer` (Sundays around 04:00) runs `maintenance.sh`: it rebuilds the image with
+`--pull=newer --no-cache`, then restarts the runners one after another, each as soon as it has no job (waiting at
+most 2 hours per runner), so the others keep taking jobs. By hand: `systemctl --user start
+private-runner-maintenance`. After pulling changes to this repository, run it too. After editing the template:
+`systemctl --user daemon-reload`, then restart the runners.
 
 Notes for uCore / Fedora CoreOS:
 
 - SELinux stays enforcing: named volumes are labelled by Podman, no `:Z` needed.
 - `.build` units need Podman 5.2 or later (uCore has it). With an older Podman, build by hand
   (`podman build -t localhost/private-runner:latest -f Containerfile .`) and set
-  `Image=localhost/private-runner:latest` in `private-runner.container`.
+  `Image=localhost/private-runner:latest` in `private-runner@.container`.
 - The image is Ubuntu even though the host is Fedora: `actions/setup-python` only has Python builds for Ubuntu.
 
 ## Docker Compose
@@ -113,10 +158,13 @@ Notes for uCore / Fedora CoreOS:
 cp runner.env.example runner.env && chmod 600 runner.env     # fill in RUNNER_TOKEN
 docker compose up -d --build
 docker compose logs -f                                       # "Listening for Jobs"
+# a second runner: its own project, so its own container and volumes
+RUNNER_NAME=private-runner-2 docker compose -p private-runner-2 up -d
 ```
 
 Then delete the token from `runner.env`. Weekly maintenance from cron, for example
-`0 4 * * 0 cd ~/private-runner && ./maintenance.sh compose` (`ENGINE=podman` for podman-compose).
+`0 4 * * 0 cd ~/private-runner && ./maintenance.sh compose` (`ENGINE=podman` for podman-compose; for a
+second project, `COMPOSE_PROJECT_NAME=private-runner-2`).
 
 ## Settings (`runner.env`)
 
@@ -125,15 +173,15 @@ Then delete the token from `runner.env`. Weekly maintenance from cron, for examp
 | `RUNNER_URL` | `https://github.com/industrial-mathematics-group`, or one private repository |
 | `RUNNER_TOKEN` | Registration token, first start only (valid for an hour) |
 | `RUNNER_GROUP` | The runner group (organisation runners); empty: *Default* |
-| `RUNNER_NAME` | Name in GitHub (default `private-runner`; a second runner needs another) |
+| `RUNNER_NAME` | Not in `runner.env`: the quadlets name runner N `private-runner-N`; with Compose, set it in the environment (default `private-runner-1`) |
 | `RUNNER_LABELS` | Labels (default `private-runner`) |
 
 The image's aisignoff is the organisation's version (`AISIGNOFF_VERSION` in the `Containerfile`; keep it at
 `ORG_VERSION` of `actions/setup-aisignoff` in the `.github` repository). The workflows use it when the versions
 match, and install their own otherwise. `AISIGNOFF_VERSION=… ./maintenance.sh` builds another one.
 
-**Re-registering:** delete the volume `private-runner-state` (`podman volume rm private-runner-state` with the
-runner stopped) and start again with a new token. GitHub removes a runner that stays offline for 14 days.
+**Re-registering** runner N: stop it, delete its volume `private-runner-state-N`, and start it again with a new
+token. GitHub removes a runner that stays offline for 14 days.
 
 ## Network
 
