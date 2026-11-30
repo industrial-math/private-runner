@@ -1,6 +1,6 @@
 # private-runner
 
-The self-hosted GitHub Actions runner for the **private** repositories of industrial-mathematics-group. Private
+The self-hosted GitHub Actions runner for the **private** repositories of industrial-math. Private
 repositories have a limited number of Actions minutes; jobs on this runner don't count.
 
 The organisation's reusable workflows (PR-signoff, File-signoff, Signoff-Badges, Zensical docs, REUSE, Citation,
@@ -9,7 +9,7 @@ Links) take it with one line in the caller:
 ```yaml
 jobs:
   file-signoff:
-    uses: industrial-mathematics-group/.github/.github/workflows/file-signoff.yml@main
+    uses: industrial-math/.github/.github/workflows/file-signoff.yml@main
     with:
       runs-on: private-runner
 ```
@@ -19,7 +19,7 @@ See *Self-hosted runner* in the `.github` repository's SETUP.md for the input.
 | File | What it is |
 |---|---|
 | `Containerfile` | Ubuntu 24.04 with the Actions runner, git, Python and aisignoff preinstalled. No sudo, no Docker, no compilers |
-| `.github/workflows/image.yml` | Builds the image on GitHub and pushes it to `ghcr.io/industrial-mathematics-group/private-runner`: every Saturday, on changes, and by hand |
+| `.github/workflows/image.yml` | Builds the image on GitHub and pushes it to `ghcr.io/industrial-math/private-runner`: every Saturday, on changes, and by hand |
 | `entrypoint.sh` | Registers the runner on the first start, keeps the registration, clears the work folder on every start |
 | `quadlet/` | Podman quadlets (uCore, Fedora CoreOS, any systemd host with Podman 5): a template for any number of runners |
 | `systemd/` | The weekly maintenance timer for the quadlets |
@@ -67,7 +67,7 @@ before it restarts it.
 ## The image
 
 `.github/workflows/image.yml` builds the `Containerfile` on GitHub's runners and pushes
-`ghcr.io/industrial-mathematics-group/private-runner` with the tags `latest`, the date (`20261128`) and the
+`ghcr.io/industrial-math/private-runner` with the tags `latest`, the date (`20261128`) and the
 runner version (`runner-2.330.0`). It runs every Saturday, on every change to the `Containerfile`,
 `entrypoint.sh` or the workflow on `main`, and by hand (*Actions → Image → Run workflow*). It takes the latest
 Actions runner and the organisation's aisignoff version (`ORG_VERSION` of `actions/setup-aisignoff` in the
@@ -91,7 +91,7 @@ As an unprivileged user (here `runner`; on uCore, `core` works too), with the re
 sudo loginctl enable-linger runner
 
 # as the user
-git clone https://github.com/industrial-mathematics-group/private-runner ~/private-runner
+git clone https://github.com/industrial-math/private-runner ~/private-runner
 mkdir -p ~/.config/containers/systemd ~/.config/systemd/user ~/.config/private-runner
 ln -s ~/private-runner/quadlet/* ~/.config/containers/systemd/
 ln -s ~/private-runner/systemd/* ~/.config/systemd/user/
@@ -144,7 +144,7 @@ registrations stay, no token needed:
 cd ~/private-runner && git pull
 rm -f ~/.config/containers/systemd/private-runner.build     # the image comes from ghcr.io now
 systemctl --user daemon-reload
-podman pull ghcr.io/industrial-mathematics-group/private-runner:latest
+podman pull ghcr.io/industrial-math/private-runner:latest
 systemctl --user restart private-runner@1 private-runner@2 private-runner@3
 podman rmi localhost/private-runner:latest
 ```
@@ -205,7 +205,7 @@ second project, `COMPOSE_PROJECT_NAME=private-runner-2`).
 
 | Variable | |
 |---|---|
-| `RUNNER_URL` | `https://github.com/industrial-mathematics-group`, or one private repository |
+| `RUNNER_URL` | `https://github.com/industrial-math`, or one private repository |
 | `RUNNER_TOKEN` | Registration token, first start only (valid for an hour) |
 | `RUNNER_GROUP` | The runner group (organisation runners); empty: *Default* |
 | `RUNNER_NAME` | Not in `runner.env`: the quadlets name runner N `private-runner-N`; with Compose, set it in the environment (default `private-runner-1`) |

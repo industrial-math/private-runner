@@ -1,4 +1,4 @@
-# Builds the runner image and pushes it to ghcr.io/industrial-mathematics-group/private-runner, where the runners
+# Builds the runner image and pushes it to ghcr.io/industrial-math/private-runner, where the runners
 # pull it from (maintenance.sh, weekly). Rebuilt every Saturday, so Ubuntu's security updates, the latest Actions
 # runner and the organisation's aisignoff version get in; and on every change to the image on main.
 name: Image
@@ -41,7 +41,7 @@ jobs:
           RUNNER="${RUNNER#v}"
           [[ "$RUNNER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Unexpected runner version '$RUNNER'"; exit 1; }
           # the organisation's aisignoff version, so the workflows find it preinstalled
-          AISIGNOFF="$(gh api repos/industrial-mathematics-group/.github/contents/actions/setup-aisignoff/action.yml \
+          AISIGNOFF="$(gh api repos/industrial-math/.github/contents/actions/setup-aisignoff/action.yml \
             -H 'Accept: application/vnd.github.raw' | sed -n 's/^ *ORG_VERSION: *"\(.*\)".*/\1/p')"
           [[ "$AISIGNOFF" =~ ^[0-9]+(\.[0-9]+)*((a|b|rc)[0-9]+)?$ ]] || { echo "::error::Unexpected ORG_VERSION '$AISIGNOFF'"; exit 1; }
           {
@@ -63,7 +63,7 @@ jobs:
             --build-arg "RUNNER_VERSION=$RUNNER" --build-arg "AISIGNOFF_VERSION=$AISIGNOFF" \
             --label "org.opencontainers.image.source=$SOURCE" \
             --label "org.opencontainers.image.revision=$REVISION" \
-            --label "org.opencontainers.image.description=GitHub Actions runner for the private repositories of industrial-mathematics-group" \
+            --label "org.opencontainers.image.description=GitHub Actions runner for the private repositories of industrial-math" \
             -t "$IMAGE:latest" -t "$IMAGE:$DATE" -t "$IMAGE:runner-$RUNNER" \
             -f Containerfile .
           docker run --rm --entrypoint aisignoff "$IMAGE:latest" --version

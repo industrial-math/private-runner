@@ -12,7 +12,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MODE="${1:-quadlet}"
 MAX_WAIT="${MAX_WAIT:-7200}"
-IMAGE="${IMAGE:-ghcr.io/industrial-mathematics-group/private-runner:latest}"
+IMAGE="${IMAGE:-ghcr.io/industrial-math/private-runner:latest}"
 if [ "$MODE" = compose ]; then ENGINE="${ENGINE:-docker}"; else ENGINE=podman; fi
 
 busy() {

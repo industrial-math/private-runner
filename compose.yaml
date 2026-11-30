@@ -4,7 +4,7 @@
 # (Podman with systemd, e.g. uCore: use the quadlets in quadlet/ instead, see README.md.)
 services:
   runner:
-    image: ghcr.io/industrial-mathematics-group/private-runner:latest
+    image: ghcr.io/industrial-math/private-runner:latest
     restart: unless-stopped
     env_file: runner.env
     environment:

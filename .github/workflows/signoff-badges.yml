@@ -11,6 +11,6 @@ permissions:
 
 jobs:
   signoff-badges:
-    uses: industrial-mathematics-group/.github/.github/workflows/signoff-badges.yml@main
+    uses: industrial-math/.github/.github/workflows/signoff-badges.yml@main
     # with:
     #   runs-on: private-runner   # a self-hosted runner (private repositories, see SETUP.md)
