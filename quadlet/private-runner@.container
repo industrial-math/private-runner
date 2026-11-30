@@ -10,7 +10,7 @@ After=network-online.target
 
 [Container]
 ContainerName=private-runner-%i
-Image=ghcr.io/industrial-mathematics-group/private-runner:latest
+Image=ghcr.io/industrial-math/private-runner:latest
 EnvironmentFile=%h/.config/private-runner/runner.env
 Environment=RUNNER_NAME=private-runner-%i
 Volume=private-runner-state-%i:/home/runner/state

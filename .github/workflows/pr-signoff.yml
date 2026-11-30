@@ -13,6 +13,6 @@ permissions:
 
 jobs:
   pr-signoff:
-    uses: industrial-mathematics-group/.github/.github/workflows/pr-signoff.yml@main
+    uses: industrial-math/.github/.github/workflows/pr-signoff.yml@main
     # with:
     #   runs-on: private-runner   # a self-hosted runner: private repositories only (see SETUP.md)

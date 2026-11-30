@@ -20,7 +20,7 @@ if [ -f "$STATE/.runner" ]; then
   for f in "${FILES[@]}"; do cp "$STATE/$f" "$RUNNER_DIR/$f"; done
   echo "Using the registration in $STATE"
 else
-  : "${RUNNER_URL:?RUNNER_URL: the organisation (https://github.com/industrial-mathematics-group) or a repository}"
+  : "${RUNNER_URL:?RUNNER_URL: the organisation (https://github.com/industrial-math) or a repository}"
   : "${RUNNER_TOKEN:?RUNNER_TOKEN: a registration token, needed for the first start only (see README.md)}"
   args=(--unattended --replace --url "$RUNNER_URL" --token "$RUNNER_TOKEN"
         --name "${RUNNER_NAME:-private-runner}" --labels "${RUNNER_LABELS:-private-runner}" --no-default-labels

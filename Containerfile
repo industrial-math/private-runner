@@ -1,4 +1,4 @@
-# GitHub Actions runner for the private repositories of industrial-mathematics-group (label: private-runner).
+# GitHub Actions runner for the private repositories of industrial-math (label: private-runner).
 # Persistent: one container that takes job after job and keeps its tool cache, so setup-python and pip are fast
 # after the first run. Ubuntu, because actions/setup-python only has Python builds for Ubuntu.
 # No sudo, no Docker, no compilers: git, Python and aisignoff (pure Python, no dependencies).
@@ -7,7 +7,7 @@ FROM docker.io/library/ubuntu:24.04
 # Empty: the latest runner release at build time (from the redirect of github.com/actions/runner/releases/latest,
 # which, unlike api.github.com, has no rate limit for anonymous requests). The runner updates itself afterwards.
 ARG RUNNER_VERSION=""
-# The organisation's aisignoff version (ORG_VERSION in actions/setup-aisignoff of industrial-mathematics-group/.github);
+# The organisation's aisignoff version (ORG_VERSION in actions/setup-aisignoff of industrial-math/.github);
 # the Image workflow passes the current one. On a mismatch the workflows install their own copy.
 ARG AISIGNOFF_VERSION=0.25.0
 
